@@ -293,6 +293,13 @@
     return [...list.slice(-5), p.power];
   }
 
+  function extendedBracketOf(p) {
+    const sku = String(p.sku || '').replace(/\s+/g, '').toUpperCase();
+    if (p.cat === 'contour' && ['SA-LCL3754', 'SA-LCL2820'].includes(sku)) return { length: 120, price: 200 };
+    if (p.cat === 'washer') return sku === 'SA-LWL2820' ? { length: 120, price: 200 } : { length: 150, price: 400 };
+    return null;
+  }
+
   function defaults(p) {
     const cat = catOf(p);
     const col = colorsOf(p);
@@ -306,7 +313,7 @@
       power: p.power ?? null,
       voltage: v[0] ?? null,
       paint: false, ral: '',
-      visor: false,
+      visor: false, extendedBracket: false,
     };
   }
 
@@ -320,6 +327,8 @@
     if (c.paint && typeof m.paint === 'number') r += m.paint;
     if (c.visor && typeof m.visor === 'number') r += m.visor;
     if (c.swivelBracket && typeof m.swivelBracket === 'number') r += m.swivelBracket;
+    const bracket = extendedBracketOf(p);
+    if (c.extendedBracket && bracket) r += bracket.price;
     return r;
   }
 
@@ -341,6 +350,8 @@
     if (c.paint) parts.push(`окраска RAL ${c.ral || '(по согласованию)'}`);
     if (c.visor) parts.push('с козырьком');
     if (c.swivelBracket) parts.push('с поворотным кронштейном');
+    const bracket = extendedBracketOf(p);
+    if (c.extendedBracket && bracket) parts.push(`удлинённый кронштейн ${bracket.length} мм (комплект)`);
     return parts.join(', ');
   }
 
@@ -647,6 +658,10 @@
 
     if (typeof p.markups.swivelBracket === 'number') {
       rows.push(['Кронштейн', `<div class="chips">${chip('swivelBracket', false, 'Стандартный', !c.swivelBracket)}${chip('swivelBracket', true, 'Поворотный', !!c.swivelBracket, '+' + fmt(p.markups.swivelBracket) + ' ₽')}</div>`]);
+    }
+    const bracket = extendedBracketOf(p);
+    if (bracket) {
+      rows.push(['Удлинённый кронштейн', `<div class="chips">${chip('extendedBracket', false, 'Стандартный', !c.extendedBracket)}${chip('extendedBracket', true, bracket.length + ' мм · комплект', !!c.extendedBracket, '+' + fmt(bracket.price) + ' ₽/компл.')}</div><small class="muted">Доплата за комплект; не зависит от длины светильника.</small>`]);
     }
     const base = basePrice(p, c);
     const unit = base == null ? null : adjusted(base);
@@ -1415,7 +1430,7 @@
         ['Длина', isRigid(p) && c.length ? fmtLen(c.length) + ' мм' : ''], ['Количество', `${fmt(+line.qty || 0)} ${line.unit}`]];
       right = [ppHousing(t), ['Цвет корпуса', c.paint ? `RAL ${c.ral || '(по согласованию)'}` : ppField(t, 'Цвет корпуса')],
         ['Рассеиватель', ppField(t, 'Рассеиватель') || ppField(t, 'Исполнение рассеивателя')], ['Размер корпуса', p.size ? p.size.replace(/\*/g, ' × ') + ' мм' : ''],
-        ['Крепление', c.swivelBracket ? 'Поворотный кронштейн' : ppField(t, 'Крепление')], ['Козырёк', c.visor ? 'есть' : (p.markups.visor === 'included' ? 'в комплекте' : '')],
+        ['Крепление', c.extendedBracket && extendedBracketOf(p) ? `Удлинённый кронштейн ${extendedBracketOf(p).length} мм (комплект)` : c.swivelBracket ? 'Поворотный кронштейн' : ppField(t, 'Крепление')], ['Козырёк', c.visor ? 'есть' : (p.markups.visor === 'included' ? 'в комплекте' : '')],
         ['Степень защиты', p.ip || ''], ['Вес', isRigid(p) && c.length && p.weight ? `≈ ${String(Math.round(p.weight * c.length / 100) / 10).replace('.', ',')} кг` : weight]];
       chips = [powerTxt.replace(/ \(.*\)/, ''), c.voltage && c.voltage + ' В', p.ip, c.angle && ppAngle(c.angle), color, ctrl === 'без управления' ? '' : ctrl, isRigid(p) && c.length && fmtLen(c.length) + ' мм'];
     } else {
