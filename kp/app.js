@@ -1291,6 +1291,9 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
+  // The cabinet replaces this hook with a confirmed cloud save.
+  async function prepareQuoteExport() { saveKp(); return true; }
+
   $('#kpXlsx').addEventListener('click', async e => {
     if (!KP.lines.length) { toast('В КП нет позиций'); return; }
     const b = e.currentTarget;
@@ -1298,17 +1301,19 @@
     b.textContent = 'Готовлю…';
     // Скачивание может оборвать ещё не завершённую отправку письма (браузер показывает ошибку,
     // хотя письмо дошло) — поэтому сначала ждём ответ почты, но не дольше 6 секунд
-    const mail = sendKpMail();
     try {
+      if (!await prepareQuoteExport()) return;
+      const mail = sendKpMail();
       const blob = await buildXlsx();
       await Promise.race([mail, new Promise(r => setTimeout(r, 6000))]);
       download(blob, kpFileName('.xlsx'));
     } catch (err) {
       console.error(err);
       toast('Не удалось собрать Excel, проверьте интернет');
+    } finally {
+      b.disabled = false;
+      b.textContent = 'Скачать Excel';
     }
-    b.disabled = false;
-    b.textContent = 'Скачать Excel';
   });
 
   // ---------- PDF ----------
@@ -1325,7 +1330,8 @@
 
   $('#kpPdf').addEventListener('click', async () => {
     if (!KP.lines.length) { toast('В КП нет позиций'); return; }
-    sendKpMail();
+    if (!await prepareQuoteExport()) return;
+    await sendKpMail();
     buildDoc();
     const m = KP.meta;
     await printPrepared(['КП Система Арт', m.client, m.object, fmtDate(m.date)].filter(Boolean).join(' — '));
@@ -1567,26 +1573,30 @@
     const text = kpText();
     let h = 0;
     for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
-    if (KP.mailedHash === h) return;
+    const quote = KP;
+    const confirmed = quote.mailedRecipients || {};
+    const pending = MAIL_KEYS.filter(key => confirmed[key] !== h);
+    if (!pending.length) return true;
     const m = KP.meta;
     const subject = `КП с сайта (${S.company || S.manager.name || 'без подписи'}): ${m.client || 'без заказчика'}${m.object ? ' — ' + m.object : ''} — ${fmt(kpTotal())} ₽`;
-    const results = await Promise.allSettled(MAIL_KEYS.map(key => fetch('https://api.web3forms.com/submit', {
+    const results = await Promise.allSettled(pending.map(key => fetch('https://api.web3forms.com/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       keepalive: true,
+      signal: AbortSignal.timeout(12000),
       // Пустой email не передаём: сервис может счесть его ошибкой
       body: JSON.stringify(Object.assign({ access_key: key, subject, from_name: 'Конфигуратор КП sysartspb.com', name: S.manager.name, message: text }, S.manager.email ? { email: S.manager.email } : {})),
     }).then(r => r.json())));
-    const ok = results.some(r => r.status === 'fulfilled' && r.value && r.value.success);
-    // Ошибку показываем, только если сервис явно ответил отказом. Обрыв ответа (сеть, скачивание файла)
-    // не значит, что письмо не ушло — повторно такое КП не шлём, чтобы не было дублей
-    const refused = results.every(r => r.status === 'fulfilled' && !(r.value && r.value.success));
-    if (!refused) {
-      KP.mailedHash = h;
-      saveKp();
-    }
-    if (ok) toast('Копия КП отправлена на почту');
-    else if (refused) toast('Не удалось отправить копию КП на почту');
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled' && result.value?.success === true) confirmed[pending[index]] = h;
+    });
+    quote.mailedRecipients = confirmed;
+    const ok = MAIL_KEYS.every(key => confirmed[key] === h);
+    if (ok) quote.mailedHash = h;
+    else delete quote.mailedHash;
+    if (KP === quote) saveKp();
+    if (ok) toast('Почтовый сервис принял копию КП для обоих адресов');
+    else toast('Отправка копии КП на почту не подтверждена для всех адресов. Повторите выгрузку — неподтверждённые письма будут отправлены снова.');
     return ok;
   }
 
@@ -1870,6 +1880,8 @@
     renderFullVisual();
     $('#fullStatus').textContent = 'Готовим документ…';
     try {
+      if (!await prepareQuoteExport()) return;
+      await sendKpMail();
       const data = fullQuoteData();
       const name = 'Полное ' + kpFileName('', data.partner ? 'КП ' + data.company : undefined);
       if (format === 'pdf') {
