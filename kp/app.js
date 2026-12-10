@@ -71,6 +71,7 @@
     if (remember) store.set('kp.pass', pass);
     try { sessionStorage.setItem('kp.pass', pass); } catch { }
     DATA.products.forEach(p => {
+      addWasher15Angle(p);
       if (isWpl60105(p)) {
         p.power = 9;
         p.standardAngles = (p.angles || []).map(String).filter(a => a !== '3' && a !== '4');
@@ -300,6 +301,17 @@
     return null;
   }
 
+  function addWasher15Angle(p) {
+    if (p.cat !== 'washer' || String(p.sku || '').replace(/\s+/g, '').toUpperCase() === 'SA-LWL2820') return;
+    p.defaultAngle ??= p.angles?.[0] ?? null;
+    p.angles = [...new Set([...(p.angles || []).map(String), '15'])];
+    p.angles.sort((a, b) => {
+      const x = Number(a), y = Number(b);
+      return Number.isFinite(x) && Number.isFinite(y) ? x - y : Number.isFinite(x) ? -1 : Number.isFinite(y) ? 1 : 0;
+    });
+    p.params = String(p.params || '').replace(/Угол свечения:\s*[\d\s,.*×xх°–-]+(?:град\.?|гр\.?|°)?\s*/i, 'Угол свечения: ' + p.angles.join(', ') + ' гр ');
+  }
+
   function defaults(p) {
     const cat = catOf(p);
     const col = colorsOf(p);
@@ -309,7 +321,7 @@
       length: !isRigid(p) ? null : tbl ? nearest(tbl, 1000) : (cat.lengths?.includes(1000) ? 1000 : cat.lengths?.[0] || 1000),
       color: col.temps.includes(3000) ? 3000 : (col.temps[0] ?? col.rgb[0] ?? null),
       dmx: p.usd.mono == null && p.usd.dmx != null,
-      angle: p.angles?.[0] ?? null,
+      angle: p.defaultAngle ?? p.angles?.[0] ?? null,
       power: p.power ?? null,
       voltage: v[0] ?? null,
       paint: false, ral: '',
@@ -605,6 +617,7 @@
 
   function renderCfg() {
     const { p, c } = CFG;
+    addWasher15Angle(p);
     normalizeWpl60105(p, c);
     const cat = catOf(p);
     const cols = colorsOf(p);
@@ -1412,6 +1425,7 @@
 
   // Данные паспорта. execs — исполнения модели (строки прайса с той же маркировкой); line — позиция КП или null
   function ppData(p, line) {
+    addWasher15Angle(p);
     const execs = line ? [p] : DATA.products.filter(x => x.cat === p.cat && slug(x.sku) === slug(p.sku));
     const t = p.params || '';
     const c = line && line.cfg;
