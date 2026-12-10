@@ -62,6 +62,26 @@
     }
   }
 
+  function restoreLwl3740(data) {
+    const normalize = value => String(value || '').replace(/[\s-]/g, '').toUpperCase();
+    const current = data.products.find(p => p.cat === 'washer' && (p.id === 'washer:sa-lwl-3740' || normalize(p.sku) === 'SALWL4266'));
+    if (!current) return;
+    // Keep the historical ID of 4266 so saved quotes retain their model.
+    current.sku = 'SA-LWL4266';
+    let restored = data.products.find(p => p.id === 'washer:sa-lwl-3740-restored');
+    if (!restored) {
+      restored = {
+        ...structuredClone(current), id: 'washer:sa-lwl-3740-restored', sku: 'SA-LWL 3740',
+        size: '37*40', weight: 0.9, photo: 'c9b9f78360df.webp',
+        params: String(current.params || '').replace(/Размер корпуса:\s*[\d.*xх×]+/i, 'Размер корпуса: 37*40'),
+        note: 'Кабель-канал обеспечивает возможность исполнения 220В со встроенным блоком',
+        markups: { ...current.markups, v220: 500 },
+      };
+    }
+    data.products = data.products.filter(p => p !== restored);
+    data.products.splice(data.products.indexOf(current), 0, restored);
+  }
+
   async function unlock(pass, remember) {
     try {
       DATA = await decrypt(pass);
@@ -70,6 +90,7 @@
     }
     if (remember) store.set('kp.pass', pass);
     try { sessionStorage.setItem('kp.pass', pass); } catch { }
+    restoreLwl3740(DATA);
     DATA.products.forEach(p => {
       addWasher15Angle(p);
       if (isWpl60105(p)) {
@@ -93,11 +114,6 @@
     DATA.products = DATA.products.filter(p => !discontinued.has(slug(p.sku)));
 
     await applyPhotoOverrides();
-    // Обновлённая маркировка; внутренний id сохраняет связь с чертежом и ранее созданными КП.
-    DATA.products.forEach(p => {
-      if (slug(p.sku).replace(/-/g, '') === 'salwl3740') p.sku = 'SA-LWL4266';
-    });
-
     // Убираем только дубль SA-LCL3050 без фото; основную карточку с фото оставляем.
     DATA.products = DATA.products.filter(p =>
       !(slug(p.sku).replace(/-/g, '') === 'salcl3050' && !p.photo));
